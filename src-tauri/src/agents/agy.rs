@@ -9,6 +9,22 @@ use crate::agents::{AgentEvent, AgentRunRequest, AgentRunResult};
 use crate::error::{AppError, AppResult};
 use crate::vault::scrubber::scrub_secrets;
 
+pub fn build_agy_args(req: &AgentRunRequest) -> Vec<String> {
+    let mut args = vec![
+        "--dangerously-skip-permissions".to_string(),
+        "--print-timeout=15m".to_string(),
+    ];
+
+    if !req.model_id.is_empty() && req.model_id != "default" {
+        args.push(format!("--model={}", req.model_id));
+    }
+
+    // Attach the prompt directly via `--print=<prompt>` so Go's flag parser
+    // never confuses another flag or a leading `-` in the prompt.
+    args.push(format!("--print={}", req.prompt));
+    args
+}
+
 pub async fn run_agy(
     req: &AgentRunRequest,
     env: HashMap<String, String>,
@@ -19,16 +35,7 @@ pub async fn run_agy(
     cmd.current_dir(&req.worktree_path)
         .env_clear()
         .envs(env)
-        .arg("--print")
-        .arg("--dangerously-skip-permissions")
-        .arg("--print-timeout")
-        .arg("15m");
-
-    if !req.model_id.is_empty() && req.model_id != "default" {
-        cmd.arg("--model").arg(&req.model_id);
-    }
-
-    cmd.arg(&req.prompt)
+        .args(build_agy_args(req))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -87,7 +94,7 @@ pub async fn run_agy(
     let status = child.wait().await?;
     let stderr_text = stderr_handle.await.unwrap_or_default();
 
-    if !status.success() && accumulated_text.trim().is_empty() {
+    if !status.success() {
         let scrubbed_err = scrub_secrets(stderr_text.trim(), &req.all_secrets_for_scrub);
         return Err(AppError::Validation(format!(
             "agy finalizou com erro ({}): {}",
@@ -111,4 +118,58 @@ pub async fn run_agy(
         output_tokens: est_output,
         cached_tokens: 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_agy_args_with_attached_print_prompt() {
+        let req = AgentRunRequest {
+            runner_id: "agy".into(),
+            cli_binary: "/usr/local/bin/agy".into(),
+            model_id: "gemini-2.5-pro".into(),
+            worktree_path: "/tmp/wt".into(),
+            prompt: "Analyze this issue".into(),
+            resume_session_id: None,
+            station_secrets: vec![],
+            all_secrets_for_scrub: vec![],
+        };
+
+        let args = build_agy_args(&req);
+        assert_eq!(
+            args,
+            vec![
+                "--dangerously-skip-permissions",
+                "--print-timeout=15m",
+                "--model=gemini-2.5-pro",
+                "--print=Analyze this issue",
+            ]
+        );
+    }
+
+    #[test]
+    fn omits_model_flag_when_default() {
+        let req = AgentRunRequest {
+            runner_id: "agy".into(),
+            cli_binary: "/usr/local/bin/agy".into(),
+            model_id: "default".into(),
+            worktree_path: "/tmp/wt".into(),
+            prompt: "- leading dash prompt".into(),
+            resume_session_id: None,
+            station_secrets: vec![],
+            all_secrets_for_scrub: vec![],
+        };
+
+        let args = build_agy_args(&req);
+        assert_eq!(
+            args,
+            vec![
+                "--dangerously-skip-permissions",
+                "--print-timeout=15m",
+                "--print=- leading dash prompt",
+            ]
+        );
+    }
 }

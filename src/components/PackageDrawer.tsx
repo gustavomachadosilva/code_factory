@@ -158,14 +158,20 @@ export function PackageDrawer({ pkg }: PackageDrawerProps) {
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            {(pkg.status === "queued" || pkg.status === "paused") && (
+            {(pkg.status === "queued" ||
+              pkg.status === "paused" ||
+              (pkg.status === "waiting_human" && pkg.humanReason === "error")) && (
               <button
                 type="button"
                 onClick={() => void startPackage(pkg.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 text-[#0B0D12] text-xs font-semibold hover:bg-cyan-300 cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5" />
-                {pkg.stage === "intake" ? "Iniciar Esteira" : "Retomar"}
+                {pkg.stage === "intake"
+                  ? "Iniciar Esteira"
+                  : pkg.humanReason === "error"
+                    ? "Tentar Novamente"
+                    : "Retomar"}
               </button>
             )}
             {pkg.status === "waiting_human" &&
