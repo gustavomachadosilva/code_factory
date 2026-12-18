@@ -89,6 +89,13 @@ pub struct EnvImportResult {
     pub names: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CliModelOption {
+    pub id: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CliStatus {
@@ -99,6 +106,7 @@ pub struct CliStatus {
     pub custom_path: Option<String>,
     pub version: Option<String>,
     pub auth_hint: String,
+    pub available_models: Vec<CliModelOption>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +157,8 @@ pub struct Package {
     pub human_reason: Option<String>,
     pub branch_name: Option<String>,
     pub worktree_path: Option<String>,
+    pub runner_override: Option<String>,
+    pub model_override: Option<String>,
     pub retry_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
@@ -189,6 +199,8 @@ pub struct CreateManualPackageInput {
     pub body: String,
     pub labels: Option<Vec<String>>,
     pub auto_start: Option<bool>,
+    pub runner_override: Option<String>,
+    pub model_override: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -163,18 +163,29 @@ async fn run_pipeline_loop(app: AppHandle, package_id: String, initial_stage: St
             break;
         };
 
+        let effective_runner = pkg
+            .runner_override
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| station_cfg.runner_id.clone());
+        let effective_model = pkg
+            .model_override
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| station_cfg.model_id.clone());
+
         // Resolve CLI binary
         let overrides = state.db.get_cli_overrides().unwrap_or_default();
         let clis = detect_all_clis(&overrides);
         let cli_binary = clis
             .iter()
-            .find(|c| c.id == station_cfg.runner_id && c.installed)
+            .find(|c| c.id == effective_runner && c.installed)
             .and_then(|c| c.resolved_path.clone());
 
         let Some(binary_path) = cli_binary else {
             let err_msg = format!(
                 "CLI '{}' não encontrada para a estação {}. Configure o caminho no Cofre .env & CLIs.",
-                station_cfg.runner_id, station_cfg.display_name
+                effective_runner, station_cfg.display_name
             );
             record_error_and_pause(&app, &package_id, &current_stage, &err_msg);
             break;
@@ -184,7 +195,7 @@ async fn run_pipeline_loop(app: AppHandle, package_id: String, initial_stage: St
         let prompt = build_station_prompt(&current_stage, &pkg, &chat_history);
         let resume_sid = state
             .db
-            .latest_cli_session_for_station(&package_id, &current_stage, &station_cfg.runner_id)
+            .latest_cli_session_for_station(&package_id, &current_stage, &effective_runner)
             .ok()
             .flatten();
 
@@ -200,8 +211,8 @@ async fn run_pipeline_loop(app: AppHandle, package_id: String, initial_stage: St
         let Ok(run_record) = state.db.create_package_run(
             &package_id,
             &current_stage,
-            &station_cfg.runner_id,
-            &station_cfg.model_id,
+            &effective_runner,
+            &effective_model,
         ) else {
             break;
         };
@@ -262,9 +273,9 @@ async fn run_pipeline_loop(app: AppHandle, package_id: String, initial_stage: St
         });
 
         let req = AgentRunRequest {
-            runner_id: station_cfg.runner_id.clone(),
+            runner_id: effective_runner.clone(),
             cli_binary: binary_path,
-            model_id: station_cfg.model_id.clone(),
+            model_id: effective_model.clone(),
             worktree_path,
             prompt,
             resume_session_id: resume_sid,
@@ -312,8 +323,8 @@ async fn run_pipeline_loop(app: AppHandle, package_id: String, initial_stage: St
                     &state.session_id,
                     Some(&package_id),
                     &current_stage,
-                    &station_cfg.runner_id,
-                    &station_cfg.model_id,
+                    &effective_runner,
+                    &effective_model,
                     output.input_tokens,
                     output.output_tokens,
                     output.cached_tokens,
@@ -336,8 +347,8 @@ async fn run_pipeline_loop(app: AppHandle, package_id: String, initial_stage: St
                         "text",
                         json!({
                             "text": parsed.display_text,
-                            "runnerId": station_cfg.runner_id,
-                            "modelId": station_cfg.model_id
+                            "runnerId": effective_runner,
+                            "modelId": effective_model
                         }),
                     ) {
                         let _ = app.emit("factory:chat_message", &msg);

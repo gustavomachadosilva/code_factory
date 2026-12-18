@@ -71,6 +71,7 @@ pub fn run() {
             commands::system::set_weekly_token_cap,
             commands::packages::list_packages,
             commands::packages::create_manual_package,
+            commands::packages::update_package_model,
             commands::packages::sync_github_issues,
             commands::packages::start_package,
             commands::packages::pause_package,

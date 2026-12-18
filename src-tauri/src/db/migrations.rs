@@ -132,5 +132,31 @@ CREATE INDEX IF NOT EXISTS idx_chat_package_time
 pub fn run(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(MIGRATION_001)?;
     conn.execute_batch(MIGRATION_002)?;
+    migrate_003_package_model_overrides(conn)?;
+    Ok(())
+}
+
+fn migrate_003_package_model_overrides(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(packages)")?;
+    let cols: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if !cols.iter().any(|c| c == "runner_override") {
+        conn.execute("ALTER TABLE packages ADD COLUMN runner_override TEXT", [])?;
+    }
+    if !cols.iter().any(|c| c == "model_override") {
+        conn.execute("ALTER TABLE packages ADD COLUMN model_override TEXT", [])?;
+    }
+
+    // Reset legacy hardcoded model IDs on agy stations to 'default' so CLI picks a valid local model.
+    conn.execute(
+        "UPDATE station_configs
+         SET model_id = 'default'
+         WHERE runner_id = 'agy'
+           AND model_id IN ('gemini-2.5-pro', 'gemini-2.5-flash', 'claude-sonnet-4', 'claude-haiku-3.5')",
+        [],
+    )?;
+
     Ok(())
 }

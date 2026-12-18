@@ -56,6 +56,11 @@ export const factoryApi = {
   listPackages: (repoId?: string) => invoke<Package[]>("list_packages", { repoId: repoId ?? null }),
   createManualPackage: (input: CreateManualPackageInput) =>
     invoke<Package>("create_manual_package", { input }),
+  updatePackageModel: (
+    packageId: string,
+    runnerOverride: string | null,
+    modelOverride: string | null,
+  ) => invoke<Package>("update_package_model", { packageId, runnerOverride, modelOverride }),
   syncGitHubIssues: (repoId: string) => invoke<GitHubSyncResult>("sync_github_issues", { repoId }),
   startPackage: (packageId: string) => invoke<Package>("start_package", { packageId }),
   pausePackage: (packageId: string) => invoke<Package>("pause_package", { packageId }),

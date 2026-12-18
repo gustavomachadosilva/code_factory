@@ -26,7 +26,7 @@ pub fn create_manual_package(
         return Err(AppError::Validation("O título do pacote não pode ser vazio.".into()));
     }
     let labels = input.labels.unwrap_or_else(|| vec!["manual".to_string()]);
-    let (pkg, _) = state.db.create_package(
+    let (mut pkg, _) = state.db.create_package(
         &input.repo_id,
         None,
         None,
@@ -35,6 +35,12 @@ pub fn create_manual_package(
         labels,
     )?;
 
+    if input.runner_override.is_some() || input.model_override.is_some() {
+        pkg = state
+            .db
+            .update_package_model(&pkg.id, input.runner_override, input.model_override)?;
+    }
+
     let _ = app.emit("factory:package_updated", &pkg);
 
     if input.auto_start.unwrap_or(false) {
@@ -42,6 +48,21 @@ pub fn create_manual_package(
     }
 
     Ok(pkg)
+}
+
+#[tauri::command]
+pub fn update_package_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    package_id: String,
+    runner_override: Option<String>,
+    model_override: Option<String>,
+) -> AppResult<Package> {
+    let updated = state
+        .db
+        .update_package_model(&package_id, runner_override, model_override)?;
+    let _ = app.emit("factory:package_updated", &updated);
+    Ok(updated)
 }
 
 #[tauri::command]

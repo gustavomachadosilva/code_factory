@@ -13,12 +13,14 @@ impl Database {
         let query = match repo_id {
             Some(_) => {
                 "SELECT id, repo_id, github_issue_number, github_url, title, body, summary, labels_json,
-                        stage, status, human_reason, branch_name, worktree_path, retry_count, created_at, updated_at
+                        stage, status, human_reason, branch_name, worktree_path, runner_override, model_override,
+                        retry_count, created_at, updated_at
                  FROM packages WHERE repo_id = ?1 ORDER BY updated_at DESC"
             }
             None => {
                 "SELECT id, repo_id, github_issue_number, github_url, title, body, summary, labels_json,
-                        stage, status, human_reason, branch_name, worktree_path, retry_count, created_at, updated_at
+                        stage, status, human_reason, branch_name, worktree_path, runner_override, model_override,
+                        retry_count, created_at, updated_at
                  FROM packages ORDER BY updated_at DESC"
             }
         };
@@ -41,9 +43,11 @@ impl Database {
                 human_reason: row.get(10)?,
                 branch_name: row.get(11)?,
                 worktree_path: row.get(12)?,
-                retry_count: row.get(13)?,
-                created_at: row.get(14)?,
-                updated_at: row.get(15)?,
+                runner_override: row.get(13)?,
+                model_override: row.get(14)?,
+                retry_count: row.get(15)?,
+                created_at: row.get(16)?,
+                updated_at: row.get(17)?,
             })
         };
 
@@ -58,7 +62,8 @@ impl Database {
         let conn = self.conn.lock().expect("db lock poisoned");
         conn.query_row(
             "SELECT id, repo_id, github_issue_number, github_url, title, body, summary, labels_json,
-                    stage, status, human_reason, branch_name, worktree_path, retry_count, created_at, updated_at
+                    stage, status, human_reason, branch_name, worktree_path, runner_override, model_override,
+                    retry_count, created_at, updated_at
              FROM packages WHERE id = ?1",
             params![package_id],
             |row| {
@@ -78,9 +83,11 @@ impl Database {
                     human_reason: row.get(10)?,
                     branch_name: row.get(11)?,
                     worktree_path: row.get(12)?,
-                    retry_count: row.get(13)?,
-                    created_at: row.get(14)?,
-                    updated_at: row.get(15)?,
+                    runner_override: row.get(13)?,
+                    model_override: row.get(14)?,
+                    retry_count: row.get(15)?,
+                    created_at: row.get(16)?,
+                    updated_at: row.get(17)?,
                 })
             },
         )
@@ -150,11 +157,32 @@ impl Database {
             human_reason: None,
             branch_name: None,
             worktree_path: None,
+            runner_override: None,
+            model_override: None,
             retry_count: 0,
             created_at: now,
             updated_at: now,
         };
         Ok((pkg, true))
+    }
+
+    pub fn update_package_model(
+        &self,
+        package_id: &str,
+        runner_override: Option<String>,
+        model_override: Option<String>,
+    ) -> AppResult<Package> {
+        let now = Utc::now().timestamp();
+        let clean_runner = runner_override.filter(|s| !s.trim().is_empty());
+        let clean_model = model_override.filter(|s| !s.trim().is_empty());
+        {
+            let conn = self.conn.lock().expect("db lock poisoned");
+            conn.execute(
+                "UPDATE packages SET runner_override = ?1, model_override = ?2, updated_at = ?3 WHERE id = ?4",
+                params![clean_runner, clean_model, now, package_id],
+            )?;
+        }
+        self.get_package(package_id)
     }
 
     pub fn update_package_state(

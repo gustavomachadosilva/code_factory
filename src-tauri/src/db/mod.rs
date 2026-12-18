@@ -96,16 +96,8 @@ impl Database {
             ],
         )?;
 
-        let default_model = if default_runner_id == "claude" {
-            "claude-sonnet-4"
-        } else {
-            "gemini-2.5-pro"
-        };
-        let fast_model = if default_runner_id == "claude" {
-            "claude-haiku-3.5"
-        } else {
-            "gemini-2.5-flash"
-        };
+        let default_model = "default";
+        let fast_model = "default";
 
         let stations = [
             ("triage", "1. Triage", default_runner_id, fast_model, 1, 0, 1),

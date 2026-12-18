@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   CheckCircle2,
+  Cpu,
   GitBranch,
   Maximize2,
   Minimize2,
@@ -11,7 +12,7 @@ import {
 import { AgentChat } from "@/components/AgentChat";
 import { DiffViewer } from "@/components/DiffViewer";
 import { useFactoryStore } from "@/stores/useFactoryStore";
-import { STAGE_LABELS, type Package } from "@/types/factory";
+import { getModelsForRunner, STAGE_LABELS, type Package } from "@/types/factory";
 
 const MINI_STAGES = ["triage", "architect", "coder", "qa", "pr_ship"] as const;
 
@@ -21,11 +22,14 @@ interface PackageDrawerProps {
 
 export function PackageDrawer({ pkg }: PackageDrawerProps) {
   const {
+    clis,
+    stationConfigs,
     drawerExpanded,
     setDrawerExpanded,
     selectPackage,
     startPackage,
     approvePackageStep,
+    updatePackageModel,
     deletePackage,
     diffByPackage,
     loadPackageDiff,
@@ -33,6 +37,12 @@ export function PackageDrawer({ pkg }: PackageDrawerProps) {
 
   const [activeTab, setActiveTab] = useState<"chat" | "diff">("chat");
   const diff = diffByPackage[pkg.id];
+
+  const stationCfg = stationConfigs.find(
+    (s) => s.repoId === pkg.repoId && s.stationKey === (pkg.stage === "intake" ? "triage" : pkg.stage),
+  );
+  const effectiveRunner = pkg.runnerOverride ?? stationCfg?.runnerId ?? "agy";
+  const runnerModels = getModelsForRunner(clis, effectiveRunner);
 
   const currentStageIdx = MINI_STAGES.indexOf(pkg.stage as (typeof MINI_STAGES)[number]);
   const issueBadge = pkg.githubIssueNumber ? `#${pkg.githubIssueNumber}` : "LOCAL";
@@ -153,8 +163,44 @@ export function PackageDrawer({ pkg }: PackageDrawerProps) {
           })}
         </div>
 
-        {/* Summary + Action Buttons */}
+        {/* Summary + Per-Package Runner/Model Selector */}
         <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{pkg.summary || pkg.title}</p>
+
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#0B0D12] border border-[#1F2633] px-2.5 py-1.5">
+          <Cpu className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+          <select
+            aria-label="CLI deste pacote"
+            value={pkg.runnerOverride ?? ""}
+            onChange={(e) => {
+              const nextRunner = e.target.value || null;
+              void updatePackageModel(pkg.id, nextRunner, null);
+            }}
+            className="rounded bg-[#131720] border border-[#232B3A] px-2 py-1 text-[11px] font-mono text-cyan-300 focus:outline-none focus:border-cyan-400 cursor-pointer"
+          >
+            <option value="">CLI da estação ({stationCfg?.runnerId ?? "agy"})</option>
+            <option value="agy">agy</option>
+            <option value="claude">claude</option>
+          </select>
+
+          <select
+            aria-label="Modelo deste pacote"
+            value={pkg.modelOverride ?? ""}
+            onChange={(e) => {
+              const nextModel = e.target.value || null;
+              void updatePackageModel(pkg.id, pkg.runnerOverride, nextModel);
+            }}
+            className="flex-1 min-w-[160px] rounded bg-[#131720] border border-[#232B3A] px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+          >
+            <option value="">
+              Modelo da estação ({stationCfg?.modelId === "default" ? "Padrão CLI" : stationCfg?.modelId ?? "Padrão"})
+            </option>
+            {runnerModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">

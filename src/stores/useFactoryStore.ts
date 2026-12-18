@@ -72,6 +72,11 @@ interface FactoryStore {
   loadPackageChat: (packageId: string) => Promise<void>;
   loadPackageDiff: (packageId: string) => Promise<void>;
   createManualPackage: (input: CreateManualPackageInput) => Promise<Package | null>;
+  updatePackageModel: (
+    packageId: string,
+    runnerOverride: string | null,
+    modelOverride: string | null,
+  ) => Promise<void>;
   syncGitHubIssues: (repoId: string) => Promise<void>;
   startPackage: (packageId: string) => Promise<void>;
   pausePackage: (packageId: string) => Promise<void>;
@@ -373,6 +378,17 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
     } catch (err) {
       set({ error: String(err) });
       return null;
+    }
+  },
+
+  updatePackageModel: async (packageId, runnerOverride, modelOverride) => {
+    set({ error: null });
+    try {
+      const updated = await factoryApi.updatePackageModel(packageId, runnerOverride, modelOverride);
+      get().onPackageUpdated(updated);
+      get().showToast("Modelo do pacote atualizado");
+    } catch (err) {
+      set({ error: String(err) });
     }
   },
 

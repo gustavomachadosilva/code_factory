@@ -1,17 +1,27 @@
 import { useState } from "react";
 import { PackagePlus, Play, X } from "lucide-react";
 import { useFactoryStore } from "@/stores/useFactoryStore";
+import { getModelsForRunner } from "@/types/factory";
 
 export function CreatePackageModal() {
-  const { createPackageModalOpen, setCreatePackageModalOpen, activeRepoId, createManualPackage } =
-    useFactoryStore();
+  const {
+    createPackageModalOpen,
+    setCreatePackageModalOpen,
+    activeRepoId,
+    clis,
+    createManualPackage,
+  } = useFactoryStore();
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [runnerOverride, setRunnerOverride] = useState<string>("");
+  const [modelOverride, setModelOverride] = useState<string>("");
   const [autoStart, setAutoStart] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   if (!createPackageModalOpen || !activeRepoId) return null;
+
+  const modelChoices = getModelsForRunner(clis, runnerOverride || "agy");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,9 +34,13 @@ export function CreatePackageModal() {
         body: body.trim(),
         labels: ["manual"],
         autoStart,
+        runnerOverride: runnerOverride || null,
+        modelOverride: modelOverride || null,
       });
       setTitle("");
       setBody("");
+      setRunnerOverride("");
+      setModelOverride("");
     } finally {
       setSubmitting(false);
     }
@@ -77,6 +91,39 @@ export function CreatePackageModal() {
               placeholder="Descreva o contexto, arquivos relevantes ou dúvidas que o agente deve considerar..."
               className="w-full rounded-lg bg-[#0B0D12] border border-[#232B3A] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">CLI do pacote (opcional)</label>
+              <select
+                value={runnerOverride}
+                onChange={(e) => {
+                  setRunnerOverride(e.target.value);
+                  setModelOverride("");
+                }}
+                className="w-full rounded-lg bg-[#0B0D12] border border-[#232B3A] px-2.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+              >
+                <option value="">Usar padrão de cada estação</option>
+                <option value="agy">Antigravity (agy)</option>
+                <option value="claude">Claude Code (claude)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">Modelo do pacote (opcional)</label>
+              <select
+                value={modelOverride}
+                onChange={(e) => setModelOverride(e.target.value)}
+                className="w-full rounded-lg bg-[#0B0D12] border border-[#232B3A] px-2.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+              >
+                <option value="">Usar padrão da estação</option>
+                {modelChoices.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">

@@ -78,6 +78,11 @@ export interface EnvImportResult {
   names: string[];
 }
 
+export interface CliModelOption {
+  id: string;
+  label: string;
+}
+
 export interface CliStatus {
   id: string;
   label: string;
@@ -86,6 +91,7 @@ export interface CliStatus {
   customPath: string | null;
   version: string | null;
   authHint: string;
+  availableModels: CliModelOption[];
 }
 
 export interface DailyTokenPoint {
@@ -128,6 +134,8 @@ export interface Package {
   humanReason: string | null;
   branchName: string | null;
   worktreePath: string | null;
+  runnerOverride: string | null;
+  modelOverride: string | null;
   retryCount: number;
   createdAt: number;
   updatedAt: number;
@@ -149,6 +157,8 @@ export interface CreateManualPackageInput {
   body: string;
   labels?: string[];
   autoStart?: boolean;
+  runnerOverride?: string | null;
+  modelOverride?: string | null;
 }
 
 export interface GitHubSyncResult {
@@ -201,16 +211,13 @@ export const STAGE_LABELS: Record<string, string> = {
   human_review: "Revisão Humana",
 };
 
-export const RUNNER_MODELS: Record<string, { label: string; models: string[] }> = {
-  agy: {
-    label: "Antigravity (agy)",
-    models: ["gemini-2.5-pro", "gemini-2.5-flash", "claude-sonnet-4", "default"],
-  },
-  claude: {
-    label: "Claude Code (claude)",
-    models: ["claude-sonnet-4", "claude-opus-4", "claude-haiku-3.5", "default"],
-  },
-};
+export function getModelsForRunner(clis: CliStatus[], runnerId: string): CliModelOption[] {
+  const cli = clis.find((c) => c.id === runnerId);
+  if (cli && cli.availableModels.length > 0) {
+    return cli.availableModels;
+  }
+  return [{ id: "default", label: `Padrão (${runnerId})` }];
+}
 
 export const STATION_ACCESS_PRESETS: { label: string; value: string[] }[] = [
   { label: "Coder, QA", value: ["coder", "qa"] },

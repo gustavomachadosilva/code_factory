@@ -17,7 +17,7 @@ import { factoryApi, isTauriRuntime } from "@/lib/tauri";
 import { useFactoryStore } from "@/stores/useFactoryStore";
 import {
   formatTokenCount,
-  RUNNER_MODELS,
+  getModelsForRunner,
   STATION_ACCESS_PRESETS,
   type StationConfig,
 } from "@/types/factory";
@@ -151,7 +151,7 @@ export function TokensVaultView() {
     const nextRunner = patch.runnerId ?? station.runnerId;
     let nextModel = patch.modelId ?? station.modelId;
     if (patch.runnerId && patch.runnerId !== station.runnerId) {
-      nextModel = RUNNER_MODELS[nextRunner]?.models[0] ?? "default";
+      nextModel = getModelsForRunner(clis, nextRunner)[0]?.id ?? "default";
     }
     void updateStationConfig({
       id: station.id,
@@ -325,7 +325,10 @@ export function TokensVaultView() {
           ) : (
             <div className="space-y-2">
               {activeRepoStations.map((st) => {
-                const models = RUNNER_MODELS[st.runnerId]?.models ?? ["default"];
+                const models = getModelsForRunner(clis, st.runnerId);
+                const selectedModelId = models.some((m) => m.id === st.modelId)
+                  ? st.modelId
+                  : (models[0]?.id ?? "default");
                 return (
                   <div
                     key={st.id}
@@ -349,13 +352,13 @@ export function TokensVaultView() {
 
                       <select
                         aria-label={`Modelo da estação ${st.displayName}`}
-                        value={models.includes(st.modelId) ? st.modelId : models[0]}
+                        value={selectedModelId}
                         onChange={(e) => handleStationChange(st, { modelId: e.target.value })}
-                        className="rounded-md bg-[#131720] border border-[#232B3A] px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+                        className="max-w-[190px] rounded-md bg-[#131720] border border-[#232B3A] px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
                       >
                         {models.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
+                          <option key={m.id} value={m.id}>
+                            {m.label}
                           </option>
                         ))}
                       </select>
