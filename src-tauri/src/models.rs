@@ -1,0 +1,146 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repository {
+    pub id: String,
+    pub name: String,
+    pub local_path: String,
+    pub github_owner_repo: Option<String>,
+    pub default_branch: String,
+    pub intake_label: String,
+    pub max_worktrees: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoInspection {
+    pub is_git_repo: bool,
+    pub root_path: String,
+    pub name: String,
+    pub github_owner_repo: Option<String>,
+    pub default_branch: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddRepositoryInput {
+    pub local_path: String,
+    pub name: Option<String>,
+    pub github_owner_repo: Option<String>,
+    pub intake_label: Option<String>,
+    pub max_worktrees: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StationConfig {
+    pub id: String,
+    pub repo_id: String,
+    pub station_key: String,
+    pub display_name: String,
+    pub runner_id: String,
+    pub model_id: String,
+    pub max_retries: i64,
+    pub require_human_gate: bool,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStationConfigInput {
+    pub id: String,
+    pub runner_id: String,
+    pub model_id: String,
+    pub max_retries: i64,
+    pub require_human_gate: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretListItem {
+    pub id: String,
+    pub repo_id: Option<String>,
+    pub scope_label: String,
+    pub name: String,
+    pub masked_value: String,
+    pub allowed_stations: Vec<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSecretInput {
+    pub id: Option<String>,
+    pub repo_id: Option<String>,
+    pub name: String,
+    pub value: String,
+    pub allowed_stations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvImportResult {
+    pub imported_count: usize,
+    pub updated_count: usize,
+    pub skipped_lines: usize,
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliStatus {
+    pub id: String,
+    pub label: String,
+    pub installed: bool,
+    pub resolved_path: Option<String>,
+    pub custom_path: Option<String>,
+    pub version: Option<String>,
+    pub auth_hint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyTokenPoint {
+    pub day_label: String,
+    pub date_iso: String,
+    pub total_tokens: i64,
+    pub is_today: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StationTokenBreakdown {
+    pub station_key: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub total_tokens: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenUsageSummary {
+    pub session_id: String,
+    pub session_started_at: i64,
+    pub session_input_tokens: i64,
+    pub session_output_tokens: i64,
+    pub session_total_tokens: i64,
+    pub week_total_tokens: i64,
+    pub weekly_cap_tokens: i64,
+    pub daily_points: Vec<DailyTokenPoint>,
+    pub by_station: Vec<StationTokenBreakdown>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapState {
+    pub belt_paused: bool,
+    pub key_storage_mode: String,
+    pub repositories: Vec<Repository>,
+    pub station_configs: Vec<StationConfig>,
+    pub clis: Vec<CliStatus>,
+    pub secrets: Vec<SecretListItem>,
+    pub token_usage: TokenUsageSummary,
+}
