@@ -66,6 +66,18 @@ Code Factory runs as a **single native desktop binary** with zero Node.js sideca
 **Code Factory** is 100% open source and free for everyone to use, fork, and improve.  
 We are currently in **Phase 1 planning & initial scaffolding**. Issues, feature ideas, new CLI runner adapters, and pull requests are very welcome!
 
+### Branching Workflow
+
+Direct pushes to the main branches are blocked — all changes must go through a Pull Request following this promotion flow:
+
+```text
+feature/*  ──▶  dev  ──▶  staging  ──▶  production
+```
+
+1. Create your feature branch from `dev` (e.g., `feat/phase-1-vault`, `fix/worktree-cleanup`).
+2. Open a Pull Request targeting **`dev`**.
+3. Promote tested changes via PR from **`dev` → `staging`**, and from **`staging` → `production`** for releases.
+
 ---
 
 ## 📄 License
