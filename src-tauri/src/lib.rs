@@ -69,6 +69,7 @@ pub fn run() {
             commands::system::set_cli_path,
             commands::system::get_token_usage_summary,
             commands::system::set_weekly_token_cap,
+            commands::system::set_token_caps,
             commands::packages::list_packages,
             commands::packages::create_manual_package,
             commands::packages::update_package_model,

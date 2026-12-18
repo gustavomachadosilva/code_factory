@@ -51,6 +51,8 @@ export const factoryApi = {
     invoke<CliStatus[]>("set_cli_path", { cliId, customPath }),
   setWeeklyTokenCap: (weeklyCapTokens: number) =>
     invoke<TokenUsageSummary>("set_weekly_token_cap", { weeklyCapTokens }),
+  setTokenCaps: (sessionCapTokens: number, weeklyCapTokens: number) =>
+    invoke<TokenUsageSummary>("set_token_caps", { sessionCapTokens, weeklyCapTokens }),
 
   // Phase 2: Packages, GitHub Sync, Chat & Diff
   listPackages: (repoId?: string) => invoke<Package[]>("list_packages", { repoId: repoId ?? null }),

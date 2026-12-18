@@ -135,8 +135,11 @@ pub struct TokenUsageSummary {
     pub session_input_tokens: i64,
     pub session_output_tokens: i64,
     pub session_total_tokens: i64,
+    pub session_cap_tokens: i64,
+    pub session_percent: f64,
     pub week_total_tokens: i64,
     pub weekly_cap_tokens: i64,
+    pub week_percent: f64,
     pub daily_points: Vec<DailyTokenPoint>,
     pub by_station: Vec<StationTokenBreakdown>,
 }

@@ -66,6 +66,7 @@ interface FactoryStore {
   refreshClis: () => Promise<void>;
   setCliPath: (cliId: string, customPath: string | null) => Promise<void>;
   setWeeklyTokenCap: (cap: number) => Promise<void>;
+  setTokenCaps: (sessionCap: number, weeklyCap: number) => Promise<void>;
 
   // Phase 2 actions
   selectPackage: (packageId: string | null) => Promise<void>;
@@ -98,8 +99,11 @@ const DEMO_FALLBACK_USAGE: TokenUsageSummary = {
   sessionInputTokens: 0,
   sessionOutputTokens: 0,
   sessionTotalTokens: 0,
+  sessionCapTokens: 500_000,
+  sessionPercent: 0,
   weekTotalTokens: 0,
   weeklyCapTokens: 5_000_000,
+  weekPercent: 0,
   dailyPoints: ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((dayLabel, idx) => ({
     dayLabel,
     dateIso: `2026-12-${11 + idx}`,
@@ -327,6 +331,16 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
       const tokenUsage = await factoryApi.setWeeklyTokenCap(cap);
       set({ tokenUsage });
       get().showToast("Teto semanal de tokens atualizado");
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  setTokenCaps: async (sessionCap, weeklyCap) => {
+    try {
+      const tokenUsage = await factoryApi.setTokenCaps(sessionCap, weeklyCap);
+      set({ tokenUsage });
+      get().showToast("Limites de sessão e semana atualizados");
     } catch (err) {
       set({ error: String(err) });
     }

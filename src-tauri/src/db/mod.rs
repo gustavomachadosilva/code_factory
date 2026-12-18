@@ -16,6 +16,7 @@ use crate::models::{
 };
 use crate::vault::crypto::{decrypt_secret, encrypt_secret, mask_secret_value};
 
+const DEFAULT_SESSION_TOKEN_CAP: i64 = 500_000;
 const DEFAULT_WEEKLY_TOKEN_CAP: i64 = 5_000_000;
 
 pub struct Database {
@@ -496,6 +497,32 @@ impl Database {
         Ok(())
     }
 
+    pub fn get_session_token_cap(&self) -> AppResult<i64> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = 'session_token_cap'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(val
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(DEFAULT_SESSION_TOKEN_CAP))
+    }
+
+    pub fn set_session_token_cap(&self, cap: i64) -> AppResult<i64> {
+        let clamped = cap.clamp(10_000, 50_000_000);
+        let conn = self.conn.lock().expect("db lock poisoned");
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('session_token_cap', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![clamped.to_string()],
+        )?;
+        Ok(clamped)
+    }
+
     pub fn get_weekly_token_cap(&self) -> AppResult<i64> {
         let conn = self.conn.lock().expect("db lock poisoned");
         let val: Option<String> = conn
@@ -561,6 +588,7 @@ impl Database {
         session_id: &str,
         session_started_at: i64,
     ) -> AppResult<TokenUsageSummary> {
+        let session_cap = self.get_session_token_cap()?;
         let weekly_cap = self.get_weekly_token_cap()?;
         let conn = self.conn.lock().expect("db lock poisoned");
 
@@ -642,14 +670,21 @@ impl Database {
             })?
             .collect::<Result<Vec<_>, _>>()?;
 
+        let session_total = session_in + session_out;
+        let session_percent = ((session_total as f64 / session_cap.max(1) as f64) * 100.0).min(100.0);
+        let week_percent = ((week_total as f64 / weekly_cap.max(1) as f64) * 100.0).min(100.0);
+
         Ok(TokenUsageSummary {
             session_id: session_id.to_string(),
             session_started_at,
             session_input_tokens: session_in,
             session_output_tokens: session_out,
-            session_total_tokens: session_in + session_out,
+            session_total_tokens: session_total,
+            session_cap_tokens: session_cap,
+            session_percent,
             week_total_tokens: week_total,
             weekly_cap_tokens: weekly_cap,
+            week_percent,
             daily_points,
             by_station,
         })

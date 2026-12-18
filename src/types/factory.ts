@@ -114,8 +114,11 @@ export interface TokenUsageSummary {
   sessionInputTokens: number;
   sessionOutputTokens: number;
   sessionTotalTokens: number;
+  sessionCapTokens: number;
+  sessionPercent: number;
   weekTotalTokens: number;
   weeklyCapTokens: number;
+  weekPercent: number;
   dailyPoints: DailyTokenPoint[];
   byStation: StationTokenBreakdown[];
 }
@@ -226,6 +229,18 @@ export const STATION_ACCESS_PRESETS: { label: string; value: string[] }[] = [
   { label: "Apenas QA", value: ["qa"] },
   { label: "Apenas Coder", value: ["coder"] },
 ];
+
+export function formatPercent(pct: number): string {
+  if (!Number.isFinite(pct) || pct <= 0) return "0%";
+  if (pct < 1) return `${pct.toFixed(1)}%`;
+  return `${Math.min(100, Math.round(pct))}%`;
+}
+
+export function percentBarColor(pct: number): string {
+  if (pct >= 90) return "bg-rose-400";
+  if (pct >= 70) return "bg-amber-400";
+  return "bg-cyan-400";
+}
 
 export function formatTokenCount(count: number): string {
   if (count >= 1_000_000) {
