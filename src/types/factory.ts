@@ -114,6 +114,71 @@ export interface TokenUsageSummary {
   byStation: StationTokenBreakdown[];
 }
 
+export interface Package {
+  id: string;
+  repoId: string;
+  githubIssueNumber: number | null;
+  githubUrl: string | null;
+  title: string;
+  body: string;
+  summary: string;
+  labels: string[];
+  stage: string;
+  status: string;
+  humanReason: string | null;
+  branchName: string | null;
+  worktreePath: string | null;
+  retryCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  packageId: string;
+  stationKey: string;
+  senderRole: "human" | "agent" | "system" | string;
+  kind: "text" | "tool" | "question" | "handoff" | "error" | string;
+  content: Record<string, unknown>;
+  createdAt: number;
+}
+
+export interface CreateManualPackageInput {
+  repoId: string;
+  title: string;
+  body: string;
+  labels?: string[];
+  autoStart?: boolean;
+}
+
+export interface GitHubSyncResult {
+  fetchedCount: number;
+  createdCount: number;
+  skippedExisting: number;
+  createdPackages: Package[];
+}
+
+export interface ModifiedFile {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface PackageDiffResponse {
+  branchName: string | null;
+  worktreePath: string | null;
+  files: ModifiedFile[];
+  diffText: string;
+}
+
+export interface StreamChunkPayload {
+  packageId: string;
+  stationKey: string;
+  text: string;
+  reset: boolean;
+}
+
 export interface BootstrapState {
   beltPaused: boolean;
   keyStorageMode: string;
@@ -121,8 +186,20 @@ export interface BootstrapState {
   stationConfigs: StationConfig[];
   clis: CliStatus[];
   secrets: SecretListItem[];
+  packages: Package[];
   tokenUsage: TokenUsageSummary;
 }
+
+export const STAGE_LABELS: Record<string, string> = {
+  intake: "Intake",
+  triage: "1. Triage",
+  architect: "2. Architect",
+  coder: "3. Coder",
+  qa: "4. QA Test",
+  pr_ship: "5. PR Ship",
+  done: "Concluído",
+  human_review: "Revisão Humana",
+};
 
 export const RUNNER_MODELS: Record<string, { label: string; models: string[] }> = {
   agy: {

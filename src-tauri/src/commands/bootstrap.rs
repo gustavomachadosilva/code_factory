@@ -13,6 +13,7 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> AppResult<BootstrapSta
     let overrides = state.db.get_cli_overrides()?;
     let clis = detect_all_clis(&overrides);
     let secrets = state.db.list_secrets()?;
+    let packages = state.db.list_packages(None)?;
     let token_usage = state
         .db
         .get_token_usage_summary(&state.session_id, state.session_started_at)?;
@@ -24,6 +25,7 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> AppResult<BootstrapSta
         station_configs,
         clis,
         secrets,
+        packages,
         token_usage,
     })
 }
@@ -31,5 +33,8 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> AppResult<BootstrapSta
 #[tauri::command]
 pub fn toggle_belt_pause(state: State<'_, AppState>, paused: bool) -> AppResult<bool> {
     state.belt_paused.store(paused, Ordering::SeqCst);
+    if paused {
+        state.active_runs.abort_all();
+    }
     Ok(paused)
 }

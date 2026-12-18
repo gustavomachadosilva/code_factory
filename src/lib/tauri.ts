@@ -1,15 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AddRepositoryInput,
   AddRepositoryResponse,
   BootstrapState,
+  ChatMessage,
   CliStatus,
+  CreateManualPackageInput,
   EnvImportResult,
+  GitHubSyncResult,
+  Package,
+  PackageDiffResponse,
   RepoInspection,
   SaveSecretInput,
   SecretListItem,
   StationConfig,
+  StreamChunkPayload,
   TokenUsageSummary,
   UpdateStationConfigInput,
 } from "@/types/factory";
@@ -45,6 +52,23 @@ export const factoryApi = {
   setWeeklyTokenCap: (weeklyCapTokens: number) =>
     invoke<TokenUsageSummary>("set_weekly_token_cap", { weeklyCapTokens }),
 
+  // Phase 2: Packages, GitHub Sync, Chat & Diff
+  listPackages: (repoId?: string) => invoke<Package[]>("list_packages", { repoId: repoId ?? null }),
+  createManualPackage: (input: CreateManualPackageInput) =>
+    invoke<Package>("create_manual_package", { input }),
+  syncGitHubIssues: (repoId: string) => invoke<GitHubSyncResult>("sync_github_issues", { repoId }),
+  startPackage: (packageId: string) => invoke<Package>("start_package", { packageId }),
+  pausePackage: (packageId: string) => invoke<Package>("pause_package", { packageId }),
+  approvePackageStep: (packageId: string) => invoke<Package>("approve_package_step", { packageId }),
+  sendPackageMessage: (packageId: string, text: string, interruptIfRunning = true) =>
+    invoke<ChatMessage>("send_package_message", { packageId, text, interruptIfRunning }),
+  sendBackToCoder: (packageId: string, feedback: string) =>
+    invoke<Package>("send_back_to_coder", { packageId, feedback }),
+  listPackageChat: (packageId: string) => invoke<ChatMessage[]>("list_package_chat", { packageId }),
+  getPackageDiff: (packageId: string) => invoke<PackageDiffResponse>("get_package_diff", { packageId }),
+  deletePackage: (packageId: string, cleanupWorktree = true) =>
+    invoke<void>("delete_package", { packageId, cleanupWorktree }),
+
   pickDirectory: async (): Promise<string | null> => {
     const selected = await open({ directory: true, multiple: false, title: "Selecionar repositório Git" });
     return typeof selected === "string" ? selected : null;
@@ -53,5 +77,26 @@ export const factoryApi = {
   pickEnvFile: async (): Promise<string | null> => {
     const selected = await open({ directory: false, multiple: false, title: "Selecionar arquivo .env" });
     return typeof selected === "string" ? selected : null;
+  },
+
+  subscribeEvents: async (handlers: {
+    onPackageUpdated: (pkg: Package) => void;
+    onChatMessage: (msg: ChatMessage) => void;
+    onStreamChunk: (chunk: StreamChunkPayload) => void;
+    onTokenUsageUpdated: (usage: TokenUsageSummary) => void;
+  }): Promise<UnlistenFn> => {
+    const unlisteners = await Promise.all([
+      listen<Package>("factory:package_updated", (e) => handlers.onPackageUpdated(e.payload)),
+      listen<ChatMessage>("factory:chat_message", (e) => handlers.onChatMessage(e.payload)),
+      listen<StreamChunkPayload>("factory:stream_chunk", (e) => handlers.onStreamChunk(e.payload)),
+      listen<TokenUsageSummary>("factory:token_usage_updated", (e) =>
+        handlers.onTokenUsageUpdated(e.payload),
+      ),
+    ]);
+    return () => {
+      for (const unlisten of unlisteners) {
+        unlisten();
+      }
+    };
   },
 };

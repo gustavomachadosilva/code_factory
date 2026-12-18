@@ -1,4 +1,5 @@
 pub mod migrations;
+pub mod packages;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -151,6 +152,89 @@ impl Database {
             return Err(AppError::NotFound(format!("Repository {repo_id}")));
         }
         Ok(())
+    }
+
+    pub fn get_repository(&self, repo_id: &str) -> AppResult<Repository> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        conn.query_row(
+            "SELECT id, name, local_path, github_owner_repo, default_branch, intake_label, max_worktrees, created_at
+             FROM repositories WHERE id = ?1",
+            params![repo_id],
+            |row| {
+                Ok(Repository {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    local_path: row.get(2)?,
+                    github_owner_repo: row.get(3)?,
+                    default_branch: row.get(4)?,
+                    intake_label: row.get(5)?,
+                    max_worktrees: row.get(6)?,
+                    created_at: row.get(7)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("Repository {repo_id}")))
+    }
+
+    pub fn get_decrypted_secrets_for_station(
+        &self,
+        master_key: &[u8; 32],
+        repo_id: &str,
+        station_key: &str,
+    ) -> AppResult<Vec<(String, String)>> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT name, encrypted_value, nonce, allowed_stations_json
+             FROM secrets
+             WHERE repo_id IS NULL OR repo_id = ?1
+             ORDER BY CASE WHEN repo_id IS NULL THEN 0 ELSE 1 END ASC",
+        )?;
+        let rows = stmt.query_map(params![repo_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (name, ct, nonce, stations_json) = row?;
+            let allowed: Vec<String> =
+                serde_json::from_str(&stations_json).unwrap_or_else(|_| vec!["all".to_string()]);
+            let permitted = allowed
+                .iter()
+                .any(|s| s == "all" || s == station_key);
+            if permitted {
+                if let Ok(plain) = decrypt_secret(master_key, &ct, &nonce) {
+                    out.push((name, plain));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn get_all_decrypted_secrets(&self, master_key: &[u8; 32]) -> AppResult<Vec<(String, String)>> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let mut stmt = conn.prepare("SELECT name, encrypted_value, nonce FROM secrets")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (name, ct, nonce) = row?;
+            if let Ok(plain) = decrypt_secret(master_key, &ct, &nonce) {
+                out.push((name, plain));
+            }
+        }
+        Ok(out)
     }
 
     pub fn list_station_configs(&self, repo_id: Option<&str>) -> AppResult<Vec<StationConfig>> {

@@ -72,7 +72,65 @@ CREATE INDEX IF NOT EXISTS idx_ledger_created_at ON token_usage_ledger(created_a
 CREATE INDEX IF NOT EXISTS idx_ledger_session_id ON token_usage_ledger(session_id);
 "#;
 
+const MIGRATION_002: &str = r#"
+CREATE TABLE IF NOT EXISTS packages (
+    id TEXT PRIMARY KEY,
+    repo_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    github_issue_number INTEGER,
+    github_url TEXT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    labels_json TEXT NOT NULL DEFAULT '[]',
+    stage TEXT NOT NULL DEFAULT 'intake',
+    status TEXT NOT NULL DEFAULT 'queued',
+    human_reason TEXT,
+    branch_name TEXT,
+    worktree_path TEXT,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_packages_repo_issue
+    ON packages(repo_id, github_issue_number)
+    WHERE github_issue_number IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_packages_repo_stage
+    ON packages(repo_id, stage, status);
+
+CREATE TABLE IF NOT EXISTS package_runs (
+    id TEXT PRIMARY KEY,
+    package_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+    station_key TEXT NOT NULL,
+    runner_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    cli_session_id TEXT,
+    status TEXT NOT NULL,
+    handoff_summary TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_runs_package
+    ON package_runs(package_id, started_at);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id TEXT PRIMARY KEY,
+    package_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+    station_key TEXT NOT NULL,
+    sender_role TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_package_time
+    ON chat_messages(package_id, created_at);
+"#;
+
 pub fn run(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(MIGRATION_001)?;
+    conn.execute_batch(MIGRATION_002)?;
     Ok(())
 }

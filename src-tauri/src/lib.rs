@@ -1,10 +1,14 @@
+mod agents;
 mod commands;
 mod db;
 mod error;
+mod github;
 mod models;
+mod orchestrator;
 mod state;
 mod system;
 mod vault;
+mod workspace;
 
 use std::sync::atomic::AtomicBool;
 
@@ -13,6 +17,7 @@ use tauri::Manager;
 use uuid::Uuid;
 
 use crate::db::Database;
+use crate::orchestrator::ActiveRunRegistry;
 use crate::state::AppState;
 use crate::vault::keychain::load_or_create_master_key;
 
@@ -39,6 +44,7 @@ pub fn run() {
                 session_id: Uuid::new_v4().to_string(),
                 session_started_at: Utc::now().timestamp(),
                 belt_paused: AtomicBool::new(false),
+                active_runs: ActiveRunRegistry::new(),
             };
 
             app.manage(state);
@@ -63,6 +69,17 @@ pub fn run() {
             commands::system::set_cli_path,
             commands::system::get_token_usage_summary,
             commands::system::set_weekly_token_cap,
+            commands::packages::list_packages,
+            commands::packages::create_manual_package,
+            commands::packages::sync_github_issues,
+            commands::packages::start_package,
+            commands::packages::pause_package,
+            commands::packages::approve_package_step,
+            commands::packages::send_package_message,
+            commands::packages::send_back_to_coder,
+            commands::packages::list_package_chat,
+            commands::packages::get_package_diff,
+            commands::packages::delete_package,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Code Factory");

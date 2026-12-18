@@ -1,6 +1,7 @@
 use std::sync::atomic::AtomicBool;
 
 use crate::db::Database;
+use crate::orchestrator::ActiveRunRegistry;
 
 pub struct AppState {
     pub db: Database,
@@ -9,4 +10,5 @@ pub struct AppState {
     pub session_id: String,
     pub session_started_at: i64,
     pub belt_paused: AtomicBool,
+    pub active_runs: ActiveRunRegistry,
 }
