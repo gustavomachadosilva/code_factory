@@ -1,6 +1,6 @@
 import { Factory, FolderPlus, Kanban, Pause, Play, ShieldAlert } from "lucide-react";
 import { useFactoryStore } from "@/stores/useFactoryStore";
-import { formatTokenCount } from "@/types/factory";
+import { formatPercent, formatTokenCount, percentBarColor } from "@/types/factory";
 
 export function TopHud() {
   const {
@@ -16,9 +16,11 @@ export function TopHud() {
   } = useFactoryStore();
 
   const sessionTokens = tokenUsage?.sessionTotalTokens ?? 0;
+  const sessionCap = tokenUsage?.sessionCapTokens ?? 500_000;
+  const sessionPct = tokenUsage?.sessionPercent ?? 0;
   const weekTokens = tokenUsage?.weekTotalTokens ?? 0;
   const weekCap = tokenUsage?.weeklyCapTokens ?? 5_000_000;
-  const weekPct = Math.min(100, Math.round((weekTokens / Math.max(1, weekCap)) * 100));
+  const weekPct = tokenUsage?.weekPercent ?? 0;
 
   return (
     <header className="h-14 shrink-0 border-b border-[#1F2633] bg-[#0F1219]/95 px-4 flex items-center justify-between gap-3">
@@ -102,30 +104,36 @@ export function TopHud() {
         <button
           type="button"
           onClick={() => setActiveNav("vault")}
-          title="Ver detalhes de consumo e Cofre .env"
+          title={`Sessão atual: ${formatPercent(sessionPct)} (${formatTokenCount(sessionTokens)} / ${formatTokenCount(sessionCap)} tokens)`}
           className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#131720] border border-[#232B3A] hover:border-cyan-400/50 transition text-xs cursor-pointer"
         >
-          <span className="w-2 h-2 rounded-full bg-cyan-400" />
+          <span className={`w-2 h-2 rounded-full ${percentBarColor(sessionPct)}`} />
           <span className="text-slate-400 hidden sm:inline">Sessão:</span>
           <span className="font-mono font-semibold text-slate-100 tabular-nums">
-            {formatTokenCount(sessionTokens)}
+            {formatPercent(sessionPct)}
           </span>
+          <div className="w-10 h-1.5 rounded-full bg-[#1F2633] overflow-hidden hidden md:block">
+            <div
+              className={`h-full rounded-full transition-all ${percentBarColor(sessionPct)}`}
+              style={{ width: `${Math.min(100, sessionPct)}%` }}
+            />
+          </div>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveNav("vault")}
-          title="Cota semanal de tokens"
+          title={`Semana: ${formatPercent(weekPct)} (${formatTokenCount(weekTokens)} / ${formatTokenCount(weekCap)} tokens)`}
           className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#131720] border border-[#232B3A] hover:border-cyan-400/50 transition text-xs cursor-pointer"
         >
           <span className="text-slate-400">Semana:</span>
           <span className="font-mono font-semibold text-slate-100 tabular-nums">
-            {formatTokenCount(weekTokens)} / {formatTokenCount(weekCap)}
+            {formatPercent(weekPct)}
           </span>
           <div className="w-12 h-1.5 rounded-full bg-[#1F2633] overflow-hidden">
             <div
-              className="h-full rounded-full bg-cyan-400 transition-all"
-              style={{ width: `${weekPct}%` }}
+              className={`h-full rounded-full transition-all ${percentBarColor(weekPct)}`}
+              style={{ width: `${Math.min(100, weekPct)}%` }}
             />
           </div>
         </button>

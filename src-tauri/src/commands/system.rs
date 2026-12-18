@@ -39,3 +39,16 @@ pub fn set_weekly_token_cap(
         .db
         .get_token_usage_summary(&state.session_id, state.session_started_at)
 }
+
+#[tauri::command]
+pub fn set_token_caps(
+    state: State<'_, AppState>,
+    session_cap_tokens: i64,
+    weekly_cap_tokens: i64,
+) -> AppResult<TokenUsageSummary> {
+    state.db.set_session_token_cap(session_cap_tokens)?;
+    state.db.set_weekly_token_cap(weekly_cap_tokens)?;
+    state
+        .db
+        .get_token_usage_summary(&state.session_id, state.session_started_at)
+}

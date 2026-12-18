@@ -1,4 +1,5 @@
 pub mod migrations;
+pub mod packages;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,6 +16,7 @@ use crate::models::{
 };
 use crate::vault::crypto::{decrypt_secret, encrypt_secret, mask_secret_value};
 
+const DEFAULT_SESSION_TOKEN_CAP: i64 = 500_000;
 const DEFAULT_WEEKLY_TOKEN_CAP: i64 = 5_000_000;
 
 pub struct Database {
@@ -95,16 +97,8 @@ impl Database {
             ],
         )?;
 
-        let default_model = if default_runner_id == "claude" {
-            "claude-sonnet-4"
-        } else {
-            "gemini-2.5-pro"
-        };
-        let fast_model = if default_runner_id == "claude" {
-            "claude-haiku-3.5"
-        } else {
-            "gemini-2.5-flash"
-        };
+        let default_model = "default";
+        let fast_model = "default";
 
         let stations = [
             ("triage", "1. Triage", default_runner_id, fast_model, 1, 0, 1),
@@ -151,6 +145,89 @@ impl Database {
             return Err(AppError::NotFound(format!("Repository {repo_id}")));
         }
         Ok(())
+    }
+
+    pub fn get_repository(&self, repo_id: &str) -> AppResult<Repository> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        conn.query_row(
+            "SELECT id, name, local_path, github_owner_repo, default_branch, intake_label, max_worktrees, created_at
+             FROM repositories WHERE id = ?1",
+            params![repo_id],
+            |row| {
+                Ok(Repository {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    local_path: row.get(2)?,
+                    github_owner_repo: row.get(3)?,
+                    default_branch: row.get(4)?,
+                    intake_label: row.get(5)?,
+                    max_worktrees: row.get(6)?,
+                    created_at: row.get(7)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| AppError::NotFound(format!("Repository {repo_id}")))
+    }
+
+    pub fn get_decrypted_secrets_for_station(
+        &self,
+        master_key: &[u8; 32],
+        repo_id: &str,
+        station_key: &str,
+    ) -> AppResult<Vec<(String, String)>> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT name, encrypted_value, nonce, allowed_stations_json
+             FROM secrets
+             WHERE repo_id IS NULL OR repo_id = ?1
+             ORDER BY CASE WHEN repo_id IS NULL THEN 0 ELSE 1 END ASC",
+        )?;
+        let rows = stmt.query_map(params![repo_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (name, ct, nonce, stations_json) = row?;
+            let allowed: Vec<String> =
+                serde_json::from_str(&stations_json).unwrap_or_else(|_| vec!["all".to_string()]);
+            let permitted = allowed
+                .iter()
+                .any(|s| s == "all" || s == station_key);
+            if permitted {
+                if let Ok(plain) = decrypt_secret(master_key, &ct, &nonce) {
+                    out.push((name, plain));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn get_all_decrypted_secrets(&self, master_key: &[u8; 32]) -> AppResult<Vec<(String, String)>> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let mut stmt = conn.prepare("SELECT name, encrypted_value, nonce FROM secrets")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            let (name, ct, nonce) = row?;
+            if let Ok(plain) = decrypt_secret(master_key, &ct, &nonce) {
+                out.push((name, plain));
+            }
+        }
+        Ok(out)
     }
 
     pub fn list_station_configs(&self, repo_id: Option<&str>) -> AppResult<Vec<StationConfig>> {
@@ -420,6 +497,32 @@ impl Database {
         Ok(())
     }
 
+    pub fn get_session_token_cap(&self) -> AppResult<i64> {
+        let conn = self.conn.lock().expect("db lock poisoned");
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = 'session_token_cap'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(val
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(DEFAULT_SESSION_TOKEN_CAP))
+    }
+
+    pub fn set_session_token_cap(&self, cap: i64) -> AppResult<i64> {
+        let clamped = cap.clamp(10_000, 50_000_000);
+        let conn = self.conn.lock().expect("db lock poisoned");
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('session_token_cap', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![clamped.to_string()],
+        )?;
+        Ok(clamped)
+    }
+
     pub fn get_weekly_token_cap(&self) -> AppResult<i64> {
         let conn = self.conn.lock().expect("db lock poisoned");
         let val: Option<String> = conn
@@ -485,6 +588,7 @@ impl Database {
         session_id: &str,
         session_started_at: i64,
     ) -> AppResult<TokenUsageSummary> {
+        let session_cap = self.get_session_token_cap()?;
         let weekly_cap = self.get_weekly_token_cap()?;
         let conn = self.conn.lock().expect("db lock poisoned");
 
@@ -566,14 +670,21 @@ impl Database {
             })?
             .collect::<Result<Vec<_>, _>>()?;
 
+        let session_total = session_in + session_out;
+        let session_percent = ((session_total as f64 / session_cap.max(1) as f64) * 100.0).min(100.0);
+        let week_percent = ((week_total as f64 / weekly_cap.max(1) as f64) * 100.0).min(100.0);
+
         Ok(TokenUsageSummary {
             session_id: session_id.to_string(),
             session_started_at,
             session_input_tokens: session_in,
             session_output_tokens: session_out,
-            session_total_tokens: session_in + session_out,
+            session_total_tokens: session_total,
+            session_cap_tokens: session_cap,
+            session_percent,
             week_total_tokens: week_total,
             weekly_cap_tokens: weekly_cap,
+            week_percent,
             daily_points,
             by_station,
         })

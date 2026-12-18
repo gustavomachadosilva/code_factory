@@ -12,14 +12,17 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: "factory", label: "Chão de Fábrica", icon: Factory },
   { id: "kanban", label: "Kanban", icon: Kanban },
-  { id: "human", label: "Revisão Humana", icon: Eye, badge: "F2" },
+  { id: "human", label: "Revisão Humana", icon: Eye },
   { id: "skills", label: "Oficina de Skills", icon: Cpu, badge: "F3" },
   { id: "vault", label: "Cofre .env & Uso", icon: KeyRound },
 ];
 
 export function SidebarNav() {
-  const { activeNav, setActiveNav, clis } = useFactoryStore();
+  const { activeNav, setActiveNav, clis, packages, activeRepoId } = useFactoryStore();
   const readyRunners = clis.filter((c) => (c.id === "agy" || c.id === "claude") && c.installed).length;
+  const waitingCount = packages.filter(
+    (p) => (!activeRepoId || p.repoId === activeRepoId) && p.status === "waiting_human",
+  ).length;
 
   return (
     <aside className="w-16 shrink-0 border-r border-[#1F2633] bg-[#0D1017] py-3 flex flex-col items-center justify-between">
@@ -27,6 +30,7 @@ export function SidebarNav() {
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeNav === item.id;
+          const isHuman = item.id === "human";
           return (
             <button
               key={item.id}
@@ -35,16 +39,22 @@ export function SidebarNav() {
               onClick={() => setActiveNav(item.id)}
               className={`relative w-11 h-11 rounded-xl flex items-center justify-center transition cursor-pointer ${
                 active
-                  ? "bg-cyan-500/15 text-cyan-300 border border-cyan-400/40 shadow-[0_0_16px_rgba(34,211,238,0.14)]"
+                  ? isHuman
+                    ? "bg-amber-500/15 text-amber-300 border border-amber-400/45 shadow-[0_0_16px_rgba(245,158,11,0.16)]"
+                    : "bg-cyan-500/15 text-cyan-300 border border-cyan-400/40 shadow-[0_0_16px_rgba(34,211,238,0.14)]"
                   : "text-slate-400 hover:text-slate-200 hover:bg-[#151A25] border border-transparent"
               }`}
             >
               <Icon className="w-5 h-5" />
-              {item.badge && (
+              {isHuman && waitingCount > 0 ? (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#0B0D12] text-[10px] font-bold flex items-center justify-center">
+                  {waitingCount}
+                </span>
+              ) : item.badge ? (
                 <span className="absolute -top-1 -right-1 text-[10px] font-mono px-1 py-0.2 rounded bg-[#1A2130] border border-[#2B3548] text-slate-400">
                   {item.badge}
                 </span>
-              )}
+              ) : null}
             </button>
           );
         })}

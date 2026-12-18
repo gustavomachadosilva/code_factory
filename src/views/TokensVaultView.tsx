@@ -16,8 +16,10 @@ import {
 import { factoryApi, isTauriRuntime } from "@/lib/tauri";
 import { useFactoryStore } from "@/stores/useFactoryStore";
 import {
+  formatPercent,
   formatTokenCount,
-  RUNNER_MODELS,
+  getModelsForRunner,
+  percentBarColor,
   STATION_ACCESS_PRESETS,
   type StationConfig,
 } from "@/types/factory";
@@ -38,7 +40,7 @@ export function TokensVaultView() {
     importEnvText,
     importEnvFile,
     tokenUsage,
-    setWeeklyTokenCap,
+    setTokenCaps,
     keyStorageMode,
     showToast,
   } = useFactoryStore();
@@ -62,8 +64,11 @@ export function TokensVaultView() {
   // CLI custom path drafts
   const [cliDrafts, setCliDrafts] = useState<Record<string, string>>({});
 
-  // Weekly cap edit
+  // Quota cap edit (session in k, week in M)
   const [editingCap, setEditingCap] = useState(false);
+  const [sessionCapK, setSessionCapK] = useState(
+    String(Math.round((tokenUsage?.sessionCapTokens ?? 500_000) / 1_000)),
+  );
   const [capMillions, setCapMillions] = useState(
     String(((tokenUsage?.weeklyCapTokens ?? 5_000_000) / 1_000_000).toFixed(1)),
   );
@@ -151,7 +156,7 @@ export function TokensVaultView() {
     const nextRunner = patch.runnerId ?? station.runnerId;
     let nextModel = patch.modelId ?? station.modelId;
     if (patch.runnerId && patch.runnerId !== station.runnerId) {
-      nextModel = RUNNER_MODELS[nextRunner]?.models[0] ?? "default";
+      nextModel = getModelsForRunner(clis, nextRunner)[0]?.id ?? "default";
     }
     void updateStationConfig({
       id: station.id,
@@ -164,9 +169,8 @@ export function TokensVaultView() {
 
   const dailyPoints = tokenUsage?.dailyPoints ?? [];
   const maxDaily = Math.max(1, ...dailyPoints.map((d) => d.totalTokens));
-  const weekPct = tokenUsage
-    ? Math.min(100, Math.round((tokenUsage.weekTotalTokens / Math.max(1, tokenUsage.weeklyCapTokens)) * 100))
-    : 0;
+  const sessionPct = tokenUsage?.sessionPercent ?? 0;
+  const weekPct = tokenUsage?.weekPercent ?? 0;
 
   return (
     <div className="p-5 sm:p-6 max-w-6xl mx-auto space-y-5">
@@ -192,9 +196,9 @@ export function TokensVaultView() {
         <section className="rounded-xl bg-[#131720] border border-[#1F2633] p-4 sm:p-5 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">Consumo de Tokens</h2>
+              <h2 className="text-sm font-semibold text-slate-100">Uso da Cota (%)</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Sessão atual e acumulado de 7 dias dos agentes
+                Porcentagem consumida na sessão atual e nos últimos 7 dias
               </p>
             </div>
             <button
@@ -202,27 +206,42 @@ export function TokensVaultView() {
               onClick={() => setEditingCap((v) => !v)}
               className="text-xs px-2.5 py-1 rounded-md bg-[#0B0D12] border border-[#232B3A] text-slate-300 hover:border-cyan-400/50 cursor-pointer"
             >
-              Teto: {formatTokenCount(tokenUsage?.weeklyCapTokens ?? 5_000_000)}
+              Calibrar limites
             </button>
           </div>
 
           {editingCap && (
-            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#0B0D12] border border-cyan-400/30 text-xs">
-              <span className="text-slate-300">Teto semanal (em milhões):</span>
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="100"
-                value={capMillions}
-                onChange={(e) => setCapMillions(e.target.value)}
-                className="w-20 rounded bg-[#131720] border border-[#232B3A] px-2 py-1 font-mono text-slate-100"
-              />
+            <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-[#0B0D12] border border-cyan-400/30 text-xs">
+              <label className="flex items-center gap-1.5 text-slate-300">
+                <span>Sessão (k):</span>
+                <input
+                  type="number"
+                  step="50"
+                  min="10"
+                  max="50000"
+                  value={sessionCapK}
+                  onChange={(e) => setSessionCapK(e.target.value)}
+                  className="w-20 rounded bg-[#131720] border border-[#232B3A] px-2 py-1 font-mono text-slate-100"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-slate-300">
+                <span>Semana (M):</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="100"
+                  value={capMillions}
+                  onChange={(e) => setCapMillions(e.target.value)}
+                  className="w-20 rounded bg-[#131720] border border-[#232B3A] px-2 py-1 font-mono text-slate-100"
+                />
+              </label>
               <button
                 type="button"
                 onClick={() => {
-                  const parsed = Math.round(Number(capMillions) * 1_000_000);
-                  if (parsed > 0) void setWeeklyTokenCap(parsed);
+                  const sCap = Math.round(Number(sessionCapK) * 1_000);
+                  const wCap = Math.round(Number(capMillions) * 1_000_000);
+                  if (sCap > 0 && wCap > 0) void setTokenCaps(sCap, wCap);
                   setEditingCap(false);
                 }}
                 className="px-2.5 py-1 rounded bg-cyan-400 text-[#0B0D12] font-semibold cursor-pointer"
@@ -233,27 +252,45 @@ export function TokensVaultView() {
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg bg-[#0B0D12] border border-[#1F2633] p-3">
-              <div className="text-xs text-slate-400">Sessão Atual</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-slate-100 mt-1">
-                {formatTokenCount(tokenUsage?.sessionTotalTokens ?? 0)}
+            <div className="rounded-lg bg-[#0B0D12] border border-[#1F2633] p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Sessão Atual</span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {formatTokenCount(tokenUsage?.sessionCapTokens ?? 500_000)}
+                </span>
               </div>
-              <div className="text-xs text-slate-500 font-mono mt-1">
-                In: {formatTokenCount(tokenUsage?.sessionInputTokens ?? 0)} · Out:{" "}
-                {formatTokenCount(tokenUsage?.sessionOutputTokens ?? 0)}
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">
+                {formatPercent(sessionPct)}
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#131720] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${percentBarColor(sessionPct)}`}
+                  style={{ width: `${Math.min(100, sessionPct)}%` }}
+                />
               </div>
             </div>
-            <div className="rounded-lg bg-[#0B0D12] border border-[#1F2633] p-3">
-              <div className="text-xs text-slate-400">Últimos 7 dias</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-slate-100 mt-1">
-                {formatTokenCount(tokenUsage?.weekTotalTokens ?? 0)}
+
+            <div className="rounded-lg bg-[#0B0D12] border border-[#1F2633] p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span>Semana (7d)</span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {formatTokenCount(tokenUsage?.weeklyCapTokens ?? 5_000_000)}
+                </span>
               </div>
-              <div className="text-xs text-slate-500 mt-1">{weekPct}% do teto semanal</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">
+                {formatPercent(weekPct)}
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[#131720] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${percentBarColor(weekPct)}`}
+                  style={{ width: `${Math.min(100, weekPct)}%` }}
+                />
+              </div>
             </div>
           </div>
 
           {/* 7-day SVG Bar Chart */}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <svg viewBox="0 0 420 96" className="w-full h-24" role="img" aria-label="Consumo semanal">
               <line x1="8" y1="74" x2="412" y2="74" stroke="#1F2633" strokeWidth="1" />
               {dailyPoints.map((pt, i) => {
@@ -284,12 +321,6 @@ export function TokensVaultView() {
                 );
               })}
             </svg>
-            <div className="w-full h-1.5 rounded-full bg-[#0B0D12] border border-[#1F2633] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-cyan-400 transition-all"
-                style={{ width: `${weekPct}%` }}
-              />
-            </div>
           </div>
         </section>
 
@@ -325,7 +356,10 @@ export function TokensVaultView() {
           ) : (
             <div className="space-y-2">
               {activeRepoStations.map((st) => {
-                const models = RUNNER_MODELS[st.runnerId]?.models ?? ["default"];
+                const models = getModelsForRunner(clis, st.runnerId);
+                const selectedModelId = models.some((m) => m.id === st.modelId)
+                  ? st.modelId
+                  : (models[0]?.id ?? "default");
                 return (
                   <div
                     key={st.id}
@@ -349,13 +383,13 @@ export function TokensVaultView() {
 
                       <select
                         aria-label={`Modelo da estação ${st.displayName}`}
-                        value={models.includes(st.modelId) ? st.modelId : models[0]}
+                        value={selectedModelId}
                         onChange={(e) => handleStationChange(st, { modelId: e.target.value })}
-                        className="rounded-md bg-[#131720] border border-[#232B3A] px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+                        className="max-w-[190px] rounded-md bg-[#131720] border border-[#232B3A] px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
                       >
                         {models.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
+                          <option key={m.id} value={m.id}>
+                            {m.label}
                           </option>
                         ))}
                       </select>

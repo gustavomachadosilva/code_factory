@@ -1,19 +1,51 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 import { AddRepoModal } from "@/components/AddRepoModal";
+import { CreatePackageModal } from "@/components/CreatePackageModal";
 import { SidebarNav } from "@/components/SidebarNav";
 import { BrowserPreviewBanner, TopHud } from "@/components/TopHud";
+import { factoryApi, isTauriRuntime } from "@/lib/tauri";
 import { useFactoryStore } from "@/stores/useFactoryStore";
 import { ComingSoonView } from "@/views/ComingSoonView";
-import { FactoryPreviewView } from "@/views/FactoryPreviewView";
+import { FactoryFloorView } from "@/views/FactoryFloorView";
+import { HumanReviewView } from "@/views/HumanReviewView";
 import { TokensVaultView } from "@/views/TokensVaultView";
 
 export function App() {
-  const { activeNav, bootstrap, initialized, error, clearError, toast } = useFactoryStore();
+  const {
+    activeNav,
+    bootstrap,
+    initialized,
+    error,
+    clearError,
+    toast,
+    onPackageUpdated,
+    onChatMessage,
+    onStreamChunk,
+    onTokenUsageUpdated,
+  } = useFactoryStore();
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cleanup: (() => void) | undefined;
+    void factoryApi
+      .subscribeEvents({
+        onPackageUpdated,
+        onChatMessage,
+        onStreamChunk,
+        onTokenUsageUpdated,
+      })
+      .then((unlisten) => {
+        cleanup = unlisten;
+      });
+    return () => {
+      cleanup?.();
+    };
+  }, [onPackageUpdated, onChatMessage, onStreamChunk, onTokenUsageUpdated]);
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#0B0D12] text-[#E6EDF3] flex flex-col">
@@ -41,15 +73,11 @@ export function App() {
               Inicializando Code Factory...
             </div>
           ) : activeNav === "factory" ? (
-            <FactoryPreviewView />
+            <FactoryFloorView />
+          ) : activeNav === "human" ? (
+            <HumanReviewView />
           ) : activeNav === "vault" ? (
             <TokensVaultView />
-          ) : activeNav === "human" ? (
-            <ComingSoonView
-              title="Sala de Revisão Humana"
-              phase="Fase 2 & 3"
-              description="Aqui ficarão centralizados todos os pacotes com dúvidas (?) dos agentes, limites de retry atingidos e PRs prontos para revisão de diff e merge."
-            />
           ) : activeNav === "skills" ? (
             <ComingSoonView
               title="Oficina de Skills & Loadout"
@@ -67,6 +95,7 @@ export function App() {
       </div>
 
       <AddRepoModal />
+      <CreatePackageModal />
 
       {toast && (
         <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg bg-[#131720] border border-cyan-400/40 text-xs text-cyan-200 shadow-xl">

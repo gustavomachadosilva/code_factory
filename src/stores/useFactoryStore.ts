@@ -2,13 +2,18 @@ import { create } from "zustand";
 import { factoryApi, isTauriRuntime } from "@/lib/tauri";
 import type {
   AddRepositoryInput,
+  ChatMessage,
   CliStatus,
+  CreateManualPackageInput,
   EnvImportResult,
   NavSection,
+  Package,
+  PackageDiffResponse,
   Repository,
   SaveSecretInput,
   SecretListItem,
   StationConfig,
+  StreamChunkPayload,
   TokenUsageSummary,
   UpdateStationConfigInput,
 } from "@/types/factory";
@@ -23,6 +28,7 @@ interface FactoryStore {
   activeNav: NavSection;
   activeRepoId: string | null;
   addRepoModalOpen: boolean;
+  createPackageModalOpen: boolean;
 
   beltPaused: boolean;
   keyStorageMode: string;
@@ -30,11 +36,21 @@ interface FactoryStore {
   stationConfigs: StationConfig[];
   clis: CliStatus[];
   secrets: SecretListItem[];
+  packages: Package[];
   tokenUsage: TokenUsageSummary | null;
+
+  selectedPackageId: string | null;
+  drawerExpanded: boolean;
+  chatByPackage: Record<string, ChatMessage[]>;
+  liveStreamByPackage: Record<string, string>;
+  diffByPackage: Record<string, PackageDiffResponse>;
+  syncingGitHub: boolean;
 
   setActiveNav: (nav: NavSection) => void;
   setActiveRepoId: (repoId: string | null) => void;
   setAddRepoModalOpen: (open: boolean) => void;
+  setCreatePackageModalOpen: (open: boolean) => void;
+  setDrawerExpanded: (expanded: boolean) => void;
   clearError: () => void;
   showToast: (message: string) => void;
 
@@ -50,6 +66,31 @@ interface FactoryStore {
   refreshClis: () => Promise<void>;
   setCliPath: (cliId: string, customPath: string | null) => Promise<void>;
   setWeeklyTokenCap: (cap: number) => Promise<void>;
+  setTokenCaps: (sessionCap: number, weeklyCap: number) => Promise<void>;
+
+  // Phase 2 actions
+  selectPackage: (packageId: string | null) => Promise<void>;
+  loadPackageChat: (packageId: string) => Promise<void>;
+  loadPackageDiff: (packageId: string) => Promise<void>;
+  createManualPackage: (input: CreateManualPackageInput) => Promise<Package | null>;
+  updatePackageModel: (
+    packageId: string,
+    runnerOverride: string | null,
+    modelOverride: string | null,
+  ) => Promise<void>;
+  syncGitHubIssues: (repoId: string) => Promise<void>;
+  startPackage: (packageId: string) => Promise<void>;
+  pausePackage: (packageId: string) => Promise<void>;
+  approvePackageStep: (packageId: string) => Promise<void>;
+  sendPackageMessage: (packageId: string, text: string, interruptIfRunning?: boolean) => Promise<void>;
+  sendBackToCoder: (packageId: string, feedback: string) => Promise<void>;
+  deletePackage: (packageId: string) => Promise<void>;
+
+  // Event receivers
+  onPackageUpdated: (pkg: Package) => void;
+  onChatMessage: (msg: ChatMessage) => void;
+  onStreamChunk: (payload: StreamChunkPayload) => void;
+  onTokenUsageUpdated: (usage: TokenUsageSummary) => void;
 }
 
 const DEMO_FALLBACK_USAGE: TokenUsageSummary = {
@@ -58,8 +99,11 @@ const DEMO_FALLBACK_USAGE: TokenUsageSummary = {
   sessionInputTokens: 0,
   sessionOutputTokens: 0,
   sessionTotalTokens: 0,
+  sessionCapTokens: 500_000,
+  sessionPercent: 0,
   weekTotalTokens: 0,
   weeklyCapTokens: 5_000_000,
+  weekPercent: 0,
   dailyPoints: ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((dayLabel, idx) => ({
     dayLabel,
     dateIso: `2026-12-${11 + idx}`,
@@ -79,6 +123,7 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
   activeNav: "vault",
   activeRepoId: null,
   addRepoModalOpen: false,
+  createPackageModalOpen: false,
 
   beltPaused: false,
   keyStorageMode: "macOS Keychain",
@@ -86,11 +131,21 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
   stationConfigs: [],
   clis: [],
   secrets: [],
+  packages: [],
   tokenUsage: null,
 
+  selectedPackageId: null,
+  drawerExpanded: false,
+  chatByPackage: {},
+  liveStreamByPackage: {},
+  diffByPackage: {},
+  syncingGitHub: false,
+
   setActiveNav: (activeNav) => set({ activeNav }),
-  setActiveRepoId: (activeRepoId) => set({ activeRepoId }),
+  setActiveRepoId: (activeRepoId) => set({ activeRepoId, selectedPackageId: null }),
   setAddRepoModalOpen: (addRepoModalOpen) => set({ addRepoModalOpen }),
+  setCreatePackageModalOpen: (createPackageModalOpen) => set({ createPackageModalOpen }),
+  setDrawerExpanded: (drawerExpanded) => set({ drawerExpanded }),
   clearError: () => set({ error: null }),
   showToast: (toast) => {
     set({ toast });
@@ -126,6 +181,7 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
         stationConfigs: data.stationConfigs,
         clis: data.clis,
         secrets: data.secrets,
+        packages: data.packages,
         tokenUsage: data.tokenUsage,
         activeRepoId: get().activeRepoId ?? firstRepoId,
         activeNav: data.repositories.length > 0 ? "factory" : "vault",
@@ -176,6 +232,7 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
           repositories: remaining,
           stationConfigs: state.stationConfigs.filter((s) => s.repoId !== repoId),
           secrets: state.secrets.filter((s) => s.repoId !== repoId),
+          packages: state.packages.filter((p) => p.repoId !== repoId),
           activeRepoId: state.activeRepoId === repoId ? (remaining[0]?.id ?? null) : state.activeRepoId,
         };
       });
@@ -278,4 +335,201 @@ export const useFactoryStore = create<FactoryStore>((set, get) => ({
       set({ error: String(err) });
     }
   },
+
+  setTokenCaps: async (sessionCap, weeklyCap) => {
+    try {
+      const tokenUsage = await factoryApi.setTokenCaps(sessionCap, weeklyCap);
+      set({ tokenUsage });
+      get().showToast("Limites de sessão e semana atualizados");
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  // Phase 2 Actions
+  selectPackage: async (packageId) => {
+    set({ selectedPackageId: packageId });
+    if (!packageId) {
+      set({ drawerExpanded: false });
+      return;
+    }
+    await Promise.all([get().loadPackageChat(packageId), get().loadPackageDiff(packageId)]);
+  },
+
+  loadPackageChat: async (packageId) => {
+    if (!isTauriRuntime()) return;
+    try {
+      const messages = await factoryApi.listPackageChat(packageId);
+      set((state) => ({
+        chatByPackage: { ...state.chatByPackage, [packageId]: messages },
+      }));
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  loadPackageDiff: async (packageId) => {
+    if (!isTauriRuntime()) return;
+    try {
+      const diff = await factoryApi.getPackageDiff(packageId);
+      set((state) => ({
+        diffByPackage: { ...state.diffByPackage, [packageId]: diff },
+      }));
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  createManualPackage: async (input) => {
+    set({ error: null });
+    try {
+      const pkg = await factoryApi.createManualPackage(input);
+      get().onPackageUpdated(pkg);
+      set({ createPackageModalOpen: false, selectedPackageId: pkg.id });
+      await get().loadPackageChat(pkg.id);
+      get().showToast(`Pacote "${pkg.title}" criado`);
+      return pkg;
+    } catch (err) {
+      set({ error: String(err) });
+      return null;
+    }
+  },
+
+  updatePackageModel: async (packageId, runnerOverride, modelOverride) => {
+    set({ error: null });
+    try {
+      const updated = await factoryApi.updatePackageModel(packageId, runnerOverride, modelOverride);
+      get().onPackageUpdated(updated);
+      get().showToast("Modelo do pacote atualizado");
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  syncGitHubIssues: async (repoId) => {
+    set({ syncingGitHub: true, error: null });
+    try {
+      const result = await factoryApi.syncGitHubIssues(repoId);
+      for (const pkg of result.createdPackages) {
+        get().onPackageUpdated(pkg);
+      }
+      set({ syncingGitHub: false });
+      get().showToast(
+        result.createdCount > 0
+          ? `${result.createdCount} nova(s) issue(s) adicionada(s) à esteira`
+          : `Sincronizado (${result.fetchedCount} encontrada(s), nenhuma nova)`,
+      );
+    } catch (err) {
+      set({ syncingGitHub: false, error: String(err) });
+    }
+  },
+
+  startPackage: async (packageId) => {
+    set({ error: null });
+    try {
+      const pkg = await factoryApi.startPackage(packageId);
+      get().onPackageUpdated(pkg);
+      get().showToast(`Pacote iniciado na estação ${pkg.stage}`);
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  pausePackage: async (packageId) => {
+    try {
+      const pkg = await factoryApi.pausePackage(packageId);
+      get().onPackageUpdated(pkg);
+      get().showToast("Pacote pausado");
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  approvePackageStep: async (packageId) => {
+    set({ error: null });
+    try {
+      const pkg = await factoryApi.approvePackageStep(packageId);
+      get().onPackageUpdated(pkg);
+      get().showToast(
+        pkg.status === "done" ? "Pacote aprovado e concluído!" : `Avançando para ${pkg.stage}`,
+      );
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  sendPackageMessage: async (packageId, text, interruptIfRunning = true) => {
+    set({ error: null });
+    try {
+      const msg = await factoryApi.sendPackageMessage(packageId, text, interruptIfRunning);
+      get().onChatMessage(msg);
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  sendBackToCoder: async (packageId, feedback) => {
+    set({ error: null });
+    try {
+      const pkg = await factoryApi.sendBackToCoder(packageId, feedback);
+      get().onPackageUpdated(pkg);
+      get().showToast("Pacote devolvido para a estação Coder");
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  deletePackage: async (packageId) => {
+    try {
+      await factoryApi.deletePackage(packageId, true);
+      set((state) => ({
+        packages: state.packages.filter((p) => p.id !== packageId),
+        selectedPackageId: state.selectedPackageId === packageId ? null : state.selectedPackageId,
+      }));
+      get().showToast("Pacote e worktree removidos");
+    } catch (err) {
+      set({ error: String(err) });
+    }
+  },
+
+  onPackageUpdated: (pkg) => {
+    set((state) => {
+      const exists = state.packages.some((p) => p.id === pkg.id);
+      const packages = exists
+        ? state.packages.map((p) => (p.id === pkg.id ? pkg : p))
+        : [pkg, ...state.packages];
+      return { packages };
+    });
+    if (get().selectedPackageId === pkg.id && pkg.status !== "running") {
+      void get().loadPackageDiff(pkg.id);
+    }
+  },
+
+  onChatMessage: (msg) => {
+    set((state) => {
+      const existing = state.chatByPackage[msg.packageId] ?? [];
+      if (existing.some((m) => m.id === msg.id)) {
+        return state;
+      }
+      return {
+        chatByPackage: {
+          ...state.chatByPackage,
+          [msg.packageId]: [...existing, msg],
+        },
+      };
+    });
+  },
+
+  onStreamChunk: (payload) => {
+    set((state) => ({
+      liveStreamByPackage: {
+        ...state.liveStreamByPackage,
+        [payload.packageId]: payload.reset
+          ? ""
+          : (state.liveStreamByPackage[payload.packageId] ?? "") + payload.text,
+      },
+    }));
+  },
+
+  onTokenUsageUpdated: (tokenUsage) => set({ tokenUsage }),
 }));
